@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Проверка самозанятого</title>
+<style>
+  * { box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: #FFFFFF;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    overflow: hidden;
+  }
+
+  .box {
+    width: 100%;
+    max-width: 380px;
+    padding: 24px;
+    text-align: center;
+  }
+
+  input[type="text"] {
+    width: 100%;
+    font-size: 22px;
+    letter-spacing: 0.03em;
+    text-align: center;
+    padding: 14px 12px;
+    border: 2px solid #DDDDDD;
+    border-radius: 8px;
+    color: #1A1A1A;
+    outline: none;
+  }
+
+  input[type="text"]:focus {
+    border-color: #1A1A1A;
+  }
+
+  button {
+    width: 100%;
+    margin-top: 14px;
+    padding: 14px;
+    font-size: 16px;
+    background: #1A1A1A;
+    color: #FFFFFF;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .result {
+    margin-top: 24px;
+    font-size: 20px;
+    font-weight: 600;
+    min-height: 28px;
+  }
+
+  .result.yes { color: #1E8E4E; }
+  .result.no { color: #C0392B; }
+  .result.error { color: #C0392B; font-size: 14px; font-weight: 400; }
+</style>
+</head>
+<body>
+
+<div class="box">
+  <input type="text" id="inn-input" placeholder="Введите ИНН" inputmode="numeric" maxlength="12">
+  <button id="check-btn">Проверить</button>
+  <div class="result" id="result"></div>
+</div>
+
+<script>
+  const innInput = document.getElementById('inn-input');
+  const checkBtn = document.getElementById('check-btn');
+  const resultEl = document.getElementById('result');
+
+  innInput.addEventListener('input', () => {
+    innInput.value = innInput.value.replace(/\D/g, '').slice(0, 12);
+  });
+
+  let lastRequestTime = 0;
+  const MIN_INTERVAL_MS = 30000;
+
+  async function checkStatus() {
+    const inn = innInput.value.trim();
+
+    if (inn.length !== 10 && inn.length !== 12) {
+      showResult('ИНН должен содержать 10 или 12 цифр', 'error');
+      return;
+    }
+
+    const now = Date.now();
+    const elapsed = now - lastRequestTime;
+    if (lastRequestTime && elapsed < MIN_INTERVAL_MS) {
+      const wait = Math.ceil((MIN_INTERVAL_MS - elapsed) / 1000);
+      showResult(`Подождите ${wait} сек.`, 'error');
+      return;
+    }
+
+    checkBtn.disabled = true;
+    checkBtn.textContent = 'Проверяем…';
+    lastRequestTime = now;
+
+    const today = new Date().toISOString().split('T')[0];
+
+    try {
+      const res = await fetch('/api/check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ inn, requestDate: today })
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        showResult(data.error || 'Ошибка проверки', 'error');
+        return;
+      }
+
+      if (data.status) {
+        showResult('Самозанятый', 'yes');
+      } else {
+        showResult('Не является самозанятым', 'no');
+      }
+
+    } catch (err) {
+      showResult('Сервис недоступен', 'error');
+    } finally {
+      checkBtn.disabled = false;
+      checkBtn.textContent = 'Проверить';
+    }
+  }
+
+  function showResult(text, type) {
+    resultEl.textContent = text;
+    resultEl.className = 'result ' + type;
+  }
+
+  checkBtn.addEventListener('click', checkStatus);
+  innInput.addEventListener('keydown', e => { if (e.key === 'Enter') checkStatus(); });
+</script>
+</body>
+</html>
